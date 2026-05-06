@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Trading Journal Pro</title>
+<link rel="manifest" href="manifest.json" />
+
+<style>
+  body { margin:0; font-family:Inter, sans-serif; background:#020617; color:#e2e8f0 }
+  header { padding:12px; font-size:18px; font-weight:bold; text-align:center; border-bottom:1px solid #1e293b }
+  .container { padding:12px; padding-bottom:80px }
+
+  .dashboard { display:flex; gap:10px; flex-wrap:wrap }
+  .card { background:#0f172a; border:1px solid #1e293b; border-radius:14px; padding:12px; flex:1; min-width:100px }
+
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px }
+  .trade { cursor:pointer }
+
+  .profit { color:#22c55e }
+  .loss { color:#ef4444 }
+
+  .calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:6px }
+  .day { padding:6px; border:1px solid #1e293b; border-radius:10px; min-height:80px }
+  .day small { display:block; font-size:10px; opacity:.6 }
+
+  .trade-pill { padding:3px 6px; border-radius:6px; margin-top:4px; font-size:10px }
+
+  button { background:#6366f1; border:none; padding:8px 10px; border-radius:8px; color:white; font-size:12px }
+  .btn-secondary { background:#1e293b }
+  .btn-active { outline:2px solid #6366f1 }
+
+  input, textarea { width:100%; margin-top:6px; padding:8px; background:#020617; border:1px solid #1e293b; color:white }
+
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:center; justify-content:center }
+  .modal-content { background:#020617; padding:16px; border-radius:14px; width:92%; max-width:400px }
+
+  .toolbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
+
+.toggle-group {
+  display:flex;
+  border:1px solid #1e293b;
+  border-radius:10px;
+  overflow:hidden;
+}
+
+.toggle-group button {
+  background:transparent;
+  border:none;
+  padding:8px 12px;
+  color:white;
+}
+
+.toggle-group button:not(:last-child) {
+  border-right:1px solid #1e293b;
+}
+
+.toggle-active {
+  background:#6366f1;
+}
+
+.filter-group { display:flex; gap:6px }
+
+  /* Bottom App Nav */
+  .bottom-nav {
+    position:fixed;
+    bottom:0;
+    left:0;
+    right:0;
+    height:60px;
+    display:flex;
+    justify-content:space-around;
+    align-items:center;
+    background:#020617;
+    border-top:1px solid #1e293b;
+  }
+
+  .nav-item { text-align:center; font-size:12px; cursor:pointer }
+  .nav-active { color:#6366f1 }
+
+  .fab {
+    position:absolute;
+    top:-20px;
+    background:#6366f1;
+    width:50px;
+    height:50px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:20px;
+  }
+</style>
+</head>
+
+<body>
+<header id="title">Dashboard</header>
+
+<div class="container">
+  <div id="view"></div>
+</div>
+
+<!-- Bottom Navigation -->
+<div class="bottom-nav">
+  <div class="nav-item nav-active" onclick="setPage('dashboard')">🏠<br/>Dashboard</div>
+  <div class="fab" onclick="openModal()">+</div>
+  <div class="nav-item" onclick="setPage('trades')">📊<br/>Trades</div>
+</div>
+
+<!-- Add Trade Modal -->
+<div class="modal" id="modal">
+  <div class="modal-content">
+    <h3>Add Trade</h3>
+    <input id="name" placeholder="Trade Name" />
+    <input id="pl" type="number" placeholder="Profit / Loss" />
+    <textarea id="notes" placeholder="Notes"></textarea>
+    <input id="image" type="file" />
+    <br/>
+    <button onclick="addTrade()">Save</button>
+    <button onclick="closeModal()" class="btn-secondary">Cancel</button>
+  </div>
+</div>
+
+<!-- Detail Modal -->
+<div class="modal" id="detailModal">
+  <div class="modal-content" id="detailContent"></div>
+</div>
+
+<script>
+let trades = JSON.parse(localStorage.getItem('trades') || '[]')
+let page = 'dashboard'
+let viewMode = 'grid' // grid | calendar
+let filter = 'all' // all | win | loss
+
+function save(){ localStorage.setItem('trades', JSON.stringify(trades)) }
+
+function openModal(){ document.getElementById('modal').style.display='flex' }
+function closeModal(){ document.getElementById('modal').style.display='none' }
+
+function addTrade(){
+  const name = document.getElementById('name').value || 'Trade'
+  const pl = parseFloat(document.getElementById('pl').value)
+  const notes = document.getElementById('notes').value
+  const file = document.getElementById('image').files[0]
+  const date = new Date().toISOString().split('T')[0]
+
+  const reader = new FileReader()
+  reader.onload = function(){
+    trades.unshift({name, date, pl, notes, image:reader.result})
+    save(); render(); closeModal()
+  }
+
+  if(file) reader.readAsDataURL(file)
+  else {
+    trades.unshift({name, date, pl, notes, image:null})
+    save(); render(); closeModal()
+  }
+}
+
+function setPage(p){
+  page = p
+  document.querySelectorAll('.nav-item').forEach(el=>el.classList.remove('nav-active'))
+  if(p==='dashboard') document.querySelectorAll('.nav-item')[0].classList.add('nav-active')
+  if(p==='trades') document.querySelectorAll('.nav-item')[1].classList.add('nav-active')
+  render()
+}
+
+function setViewMode(m){ viewMode=m; render() }
+function setFilter(f){ filter=f; render() }
+
+function getFilteredTrades(){
+  return trades.filter(t=>{
+    if(filter==='win') return t.pl>0
+    if(filter==='loss') return t.pl<0
+    return true
+  })
+}
+
+function render(){
+  const view = document.getElementById('view')
+  view.innerHTML=''
+
+  let total=0, wins=0
+  trades.forEach(t=>{ total+=t.pl; if(t.pl>0) wins++ })
+
+  if(page==='dashboard'){
+    document.getElementById('title').innerText='Dashboard'
+
+    view.innerHTML=`
+      <div class="dashboard">
+        <div class="card"><small>Total</small><h3>${total.toFixed(2)}</h3></div>
+        <div class="card"><small>Trades</small><h3>${trades.length}</h3></div>
+        <div class="card"><small>Win %</small><h3>${trades.length?((wins/trades.length)*100).toFixed(0):0}%</h3></div>
+      </div>
+    `
+  }
+
+  if(page==='trades'){
+    document.getElementById('title').innerText='Trades'
+
+    // toolbar
+    const toolbar = document.createElement('div')
+    toolbar.className='toolbar'
+
+    toolbar.innerHTML = `
+      <div class="filter-group">
+        <button class="btn-secondary ${filter==='all'?'btn-active':''}" onclick="setFilter('all')">All</button>
+        <button class="btn-secondary ${filter==='win'?'btn-active':''}" onclick="setFilter('win')">Win</button>
+        <button class="btn-secondary ${filter==='loss'?'btn-active':''}" onclick="setFilter('loss')">Loss</button>
+      </div>
+
+      <div class="toggle-group">
+        <button class="${viewMode==='grid'?'toggle-active':''}" onclick="setViewMode('grid')">Grid</button>
+        <button class="${viewMode==='calendar'?'toggle-active':''}" onclick="setViewMode('calendar')">Cal</button>
+      </div>
+    `
+
+    view.appendChild(toolbar)
+
+    const list = getFilteredTrades()
+
+    if(viewMode==='grid'){
+      const grid = document.createElement('div')
+      grid.className='grid'
+
+      list.forEach((t,i)=>{
+        const realIndex = trades.indexOf(t)
+        const div = document.createElement('div')
+        div.className='card trade'
+        div.innerHTML=`
+          <small>${t.date}</small>
+          <div><strong>${t.name}</strong></div>
+          <h3 class="${t.pl>=0?'profit':'loss'}">${t.pl}</h3>
+        `
+        div.onclick=()=>showDetail(realIndex)
+        grid.appendChild(div)
+      })
+
+      view.appendChild(grid)
+    }
+
+    if(viewMode==='calendar'){
+      const cal = document.createElement('div')
+      cal.className='calendar'
+
+      const map = {}
+      list.forEach((t,i)=>{
+        if(!map[t.date]) map[t.date]=[]
+        map[t.date].push({t, realIndex: trades.indexOf(t)})
+      })
+
+      const today = new Date()
+      const days = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate()
+
+      for(let d=1; d<=days; d++){
+        const date = new Date(today.getFullYear(), today.getMonth(), d)
+        const key = date.toISOString().split('T')[0]
+
+        const div = document.createElement('div')
+        div.className='day'
+
+        let content = `<small>${d}</small>`
+
+        if(map[key]){
+          map[key].forEach(obj=>{
+            content += `<div class="trade-pill ${obj.t.pl>=0?'profit':'loss'}" onclick="showDetail(${obj.realIndex})">${obj.t.name}</div>`
+          })
+        }
+
+        div.innerHTML = content
+        cal.appendChild(div)
+      }
+
+      view.appendChild(cal)
+    }
+  }
+}
+
+function showDetail(i){
+  const t = trades[i]
+  const modal = document.getElementById('detailModal')
+  const content = document.getElementById('detailContent')
+
+  content.innerHTML = `
+    <h3>${t.name}</h3>
+    <small>${t.date}</small>
+    <h2 class="${t.pl>=0?'profit':'loss'}">${t.pl}</h2>
+    <p>${t.notes}</p>
+    ${t.image? `<img src="${t.image}" width="100%"/>`:''}
+    <br/><br/>
+    <button onclick="closeDetail()">Close</button>
+  `
+
+  modal.style.display='flex'
+}
+
+function closeDetail(){ document.getElementById('detailModal').style.display='none' }
+
+render()
+
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js') }
+</script>
+</body>
+</html>
+
+
